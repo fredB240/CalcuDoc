@@ -1,0 +1,6 @@
+# Versions avec lesquelles CalcuDoc a été testé
+numpy==2.5.5
+sympy==1.14.0
+matplotlib==3.11.2
+pillow==13.0.0
+PySide6-Essentials==6.8.3
