@@ -32,8 +32,33 @@ import traceback
 import unicodedata
 import uuid
 
+def startup_error(text):
+    """Signale une erreur de démarrage : fichier calcudoc_erreur.txt, et fenêtre de message sous Windows."""
+    text = "%s\n\nSystème : %s\nPython : %s" % (text, platform.platform(), sys.version.split()[0])
+    where = ''
+    base = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(sys.argv[0]))
+    for folder in (base, tempfile.gettempdir()):
+        try:
+            where = os.path.join(folder, 'calcudoc_erreur.txt')
+            with open(where, 'w', encoding='utf-8') as f:
+                f.write(text + '\n')
+            break
+        except OSError:
+            where = ''
+    if sys.stderr:
+        print(text, file=sys.stderr)
+    if sys.platform.startswith('win') and '--autotest' not in sys.argv:
+        try:
+            ctypes.windll.user32.MessageBoxW(None, text[-1500:] + ('\n\nMessage copié dans ' + where if where else ''), 'CalcuDoc', 0x10)
+        except (AttributeError, OSError):
+            pass
+
+
 def missing_module(e):
-    print("Module manquant : %s\nInstallez les dépendances avec :\n    pip install numpy sympy matplotlib pillow" % e.name)
+    if getattr(sys, 'frozen', False):
+        startup_error("CalcuDoc ne peut pas démarrer sur ce poste.\n\n" + traceback.format_exc())
+    else:
+        startup_error("%s\n\nInstallez les dépendances avec :\n    pip install numpy sympy matplotlib pillow" % e)
     sys.exit(1)
 
 
@@ -4147,7 +4172,7 @@ TEMPLATES = ['Article scientifique', 'Rapport technique', 'Feuille de calcul', '
 #  4. LOGIQUE DE L'APPLICATION  (indépendante de la bibliothèque graphique)
 # =============================================================================
 APP_NAME = 'CalcuDoc'
-APP_VERSION = '1.7.2'
+APP_VERSION = '1.7.3'
 ABOUT_LINE = "Application développée par Frédéric BOUDIE"
 CONFIG_DIR = os.path.join(os.path.expanduser('~'), '.calcudoc')
 CALC_TIMEOUT = 25            # secondes accordées à un même calcul avant interruption
@@ -5451,7 +5476,8 @@ def autotest(make_app, pump):
     """Contrôle de l'application (option --autotest) : calculs, exports, interface. Renvoie 0 si tout va bien.
 
     Le compte rendu est écrit dans calcudoc_autotest.txt, à côté du programme."""
-    report, ok = ["%s %s — autotest (%s, Python %s)" % (APP_NAME, APP_VERSION, platform.platform(), platform.python_version())], True
+    report, ok = ["%s %s, interface %s (%s, Python %s)" % (APP_NAME, APP_VERSION, globals().get('QT_NAME', 'Tkinter'), platform.platform(),
+                                                           platform.python_version())], True
 
     def check(name, fn):
         nonlocal ok

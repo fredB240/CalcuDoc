@@ -32,8 +32,33 @@ import traceback
 import unicodedata
 import uuid
 
+def startup_error(text):
+    """Signale une erreur de démarrage : fichier calcudoc_erreur.txt, et fenêtre de message sous Windows."""
+    text = "%s\n\nSystème : %s\nPython : %s" % (text, platform.platform(), sys.version.split()[0])
+    where = ''
+    base = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(sys.argv[0]))
+    for folder in (base, tempfile.gettempdir()):
+        try:
+            where = os.path.join(folder, 'calcudoc_erreur.txt')
+            with open(where, 'w', encoding='utf-8') as f:
+                f.write(text + '\n')
+            break
+        except OSError:
+            where = ''
+    if sys.stderr:
+        print(text, file=sys.stderr)
+    if sys.platform.startswith('win') and '--autotest' not in sys.argv:
+        try:
+            ctypes.windll.user32.MessageBoxW(None, text[-1500:] + ('\n\nMessage copié dans ' + where if where else ''), 'CalcuDoc', 0x10)
+        except (AttributeError, OSError):
+            pass
+
+
 def missing_module(e):
-    print("Module manquant : %s\nInstallez les dépendances avec :\n    pip install numpy sympy matplotlib pillow PySide6" % e.name)
+    if getattr(sys, 'frozen', False):
+        startup_error("CalcuDoc ne peut pas démarrer sur ce poste.\n\n" + traceback.format_exc())
+    else:
+        startup_error("%s\n\nInstallez les dépendances avec :\n    pip install numpy sympy matplotlib pillow PySide6" % e)
     sys.exit(1)
 
 
@@ -63,10 +88,21 @@ try:
 
     # pas d'ajustement des glyphes à la grille de pixels : l'écran garde l'espacement exact du PDF
     matplotlib.rcParams['text.hinting'] = 'none'
-    from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRectF, Qt, QTimer
-    from PySide6.QtGui import (QAction, QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap)
-    from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
-    from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    try:
+        QT_NAME = 'PySide6'
+        from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRectF, Qt, QTimer
+        from PySide6.QtGui import (QAction, QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap)
+        from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
+        from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    except ImportError as qt6_error:                 # Windows trop ancien pour Qt 6 : PyQt5 convient aussi
+        try:
+            QT_NAME = 'PyQt5'
+            from PyQt5.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRectF, Qt, QTimer
+            from PyQt5.QtGui import (QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPageLayout, QPageSize, QPainter, QPen, QPixmap)
+            from PyQt5.QtPrintSupport import QPrinter, QPrintPreviewDialog
+            from PyQt5.QtWidgets import (QAction, QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+        except ImportError:
+            raise qt6_error
 except ImportError as e:
     missing_module(e)
 
@@ -4147,7 +4183,7 @@ TEMPLATES = ['Article scientifique', 'Rapport technique', 'Feuille de calcul', '
 #  4. LOGIQUE DE L'APPLICATION  (indépendante de la bibliothèque graphique)
 # =============================================================================
 APP_NAME = 'CalcuDoc'
-APP_VERSION = '1.7.2'
+APP_VERSION = '1.7.3'
 ABOUT_LINE = "Application développée par Frédéric BOUDIE"
 CONFIG_DIR = os.path.join(os.path.expanduser('~'), '.calcudoc')
 CALC_TIMEOUT = 25            # secondes accordées à un même calcul avant interruption
@@ -5451,7 +5487,8 @@ def autotest(make_app, pump):
     """Contrôle de l'application (option --autotest) : calculs, exports, interface. Renvoie 0 si tout va bien.
 
     Le compte rendu est écrit dans calcudoc_autotest.txt, à côté du programme."""
-    report, ok = ["%s %s — autotest (%s, Python %s)" % (APP_NAME, APP_VERSION, platform.platform(), platform.python_version())], True
+    report, ok = ["%s %s, interface %s (%s, Python %s)" % (APP_NAME, APP_VERSION, globals().get('QT_NAME', 'Tkinter'), platform.platform(),
+                                                           platform.python_version())], True
 
     def check(name, fn):
         nonlocal ok
@@ -5564,6 +5601,26 @@ QStatusBar { background: #f4f6f9; }
 QPushButton#pal { padding: 5px 4px; border: 1px solid #d5dae1; border-radius: 5px; background: white; color: #1f2d3d; }
 QPushButton#pal:hover { background: #dde7f3; border-color: #2a6fbb; }
 """
+
+
+def event_pos(e):
+    """Position de la souris (Qt 6, ou Qt 5 dont les noms diffèrent)."""
+    if hasattr(e, 'position'):
+        return e.position()
+    return e.localPos() if hasattr(e, 'localPos') else QPointF(e.posF() if hasattr(e, 'posF') else e.pos())
+
+
+def report_exception(kind, value, tb):
+    """Une erreur imprévue est notée dans calcudoc_erreur.txt au lieu de fermer l'application."""
+    text = ''.join(traceback.format_exception(kind, value, tb))
+    if sys.stderr:
+        sys.stderr.write(text)
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(os.path.join(CONFIG_DIR, 'calcudoc_erreur.txt'), 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%d/%m/%Y %H:%M:%S\n') + text + '\n')
+    except OSError:
+        pass
 
 
 def filters(types):
@@ -5832,7 +5889,7 @@ class PageView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
     def pt(self, e):
-        p, (ox, oy) = e.position(), self.app.origin()
+        p, (ox, oy) = event_pos(e), self.app.origin()
         return (p.x() - ox) / self.app.scale, (p.y() - oy) / self.app.scale
 
     def paintEvent(self, e):
@@ -5850,7 +5907,7 @@ class PageView(QWidget):
         a, (x, y) = self.app, self.pt(e)
         if e.buttons() & Qt.MouseButton.LeftButton:
             a.motion(x, y, bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier))
-            p = e.position().toPoint()
+            p = event_pos(e).toPoint()
             a.scroll.ensureVisible(p.x(), p.y(), 0, 15)
             return
         t = 6 / a.zoom
@@ -6138,13 +6195,13 @@ class QtApp(QMainWindow, AppLogic):
             else:
                 a = m.addAction(it[0], lambda act=it[1]: self.run(act))
                 a.setEnabled(bool(r) or it[1] in ('paste', 'ins_math', 'ins_text'))
-        m.exec(e.globalPosition().toPoint())
+        m.exec(e.globalPosition().toPoint() if hasattr(e, 'globalPosition') else e.globalPos())
 
     # --------------------------------------------------------- affichage ---
     def pixmap(self, key, make):
         if key not in self.pix:
             a = np.ascontiguousarray(make())
-            im = QImage(a.data, a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format.Format_RGBA8888)
+            im = QImage(a.tobytes(), a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format.Format_RGBA8888)
             p = QPixmap.fromImage(im.copy())
             p.setDevicePixelRatio(self.page.devicePixelRatioF())
             self.pix[key] = p
@@ -6444,7 +6501,7 @@ class QtApp(QMainWindow, AppLogic):
                     p.newPage()
                 if (i, dpi) not in cache:
                     a = np.ascontiguousarray(doc.page_image(i, n, dpi))
-                    cache[i, dpi] = QImage(a.data, a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format.Format_RGBA8888).copy() \
+                    cache[i, dpi] = QImage(a.tobytes(), a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format.Format_RGBA8888).copy() \
                         .convertToFormat(QImage.Format.Format_RGB32)
                 k = p.resolution() / 72
                 q.drawImage(QRectF(0, 0, W * k, H * k), cache[i, dpi])
@@ -6482,7 +6539,7 @@ class QtApp(QMainWindow, AppLogic):
         b.setWindowTitle("À propos")
         b.setIconPixmap(self.windowIcon().pixmap(96, 96))
         b.setText('<b style="font-size:16pt">%s %s</b><p style="font-size:11pt">%s</p>' % (APP_NAME, APP_VERSION, ABOUT_LINE))
-        b.setInformativeText(self.about_text().split('\n\n')[2] + ' · PySide6')
+        b.setInformativeText(self.about_text().split('\n\n')[2] + ' · ' + QT_NAME)
         b.exec()
 
 
@@ -6492,6 +6549,10 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('CalcuDoc.PySide')
         except (AttributeError, OSError):
             pass
+    sys.excepthook = report_exception
+    if QT_NAME == 'PyQt5':                          # écrans à haute densité : automatique avec Qt 6
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_EnableHighDpiScaling)
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyle('Fusion')
