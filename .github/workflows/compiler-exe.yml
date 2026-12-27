@@ -1,0 +1,39 @@
+name: Compiler CalcuDoc
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compilation
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Récupérer les fichiers
+        uses: actions/checkout@v6
+
+      - name: Installer Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Installer les bibliothèques
+        run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Compiler et contrôler les deux versions
+        run: python build_exe.py
+
+      - name: Mettre le résultat à disposition
+        uses: actions/upload-artifact@v6
+        with:
+          name: CalcuDoc-Windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
